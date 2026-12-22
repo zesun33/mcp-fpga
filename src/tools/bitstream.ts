@@ -1,4 +1,4 @@
-import * as fs from "node:fs/promises";
+import { finishArtifact, stagingName } from "./artifacts.js";
 import * as path from "node:path";
 import { ToolRunner } from "../runner.js";
 import { extractWarnings } from "../parsers/nextpnr.js";
@@ -33,25 +33,21 @@ export async function runFpgaBitstream(
   }
   const out = options.outputFile || options.inputFile.replace(/\.(asc|config|textcfg)$/i, "") + (isAsc ? ".bin" : ".bit");
 
+  const staged = stagingName(out);
   const res = isAsc
-    ? await runner.execute("icepack", [options.inputFile, out], { cwd: base, timeoutMs: options.timeoutMs ?? 60000 })
+    ? await runner.execute("icepack", [options.inputFile, staged], { cwd: base, timeoutMs: options.timeoutMs ?? 60000 })
     : await runner.execute(
         "ecppack",
-        [...(options.compress ? ["--compress"] : []), options.inputFile, out],
+        [...(options.compress ? ["--compress"] : []), options.inputFile, staged],
         { cwd: base, timeoutMs: options.timeoutMs ?? 60000 }
       );
   const combined = `${res.stdout}\n${res.stderr}`;
 
-  let bytes: number | undefined;
-  try {
-    bytes = (await fs.stat(path.join(base, out))).size;
-  } catch {
-    bytes = undefined;
-  }
-  if (res.exitCode !== 0 || bytes === undefined) {
-    const tail = combined.split("\n").map((l) => l.trim()).filter(Boolean).slice(-5);
-    return { ...fail([`Packing failed (exit ${res.exitCode}).`, ...tail]) };
-  }
+  const errors: string[] = [];
+  if (res.timedOut) errors.push("Bitstream packing timed out.");
+  if (res.exitCode !== 0) errors.push(`Packing failed (exit ${res.exitCode}).`);
+  const bytes = await finishArtifact(base, staged, out, errors);
+  if (!bytes) return fail([...errors, ...combined.split("\n").filter(Boolean).slice(-5)]);
   return {
     success: true, inputFile: options.inputFile, bitstreamFile: out, bytes,
     warnings: extractWarnings(combined), errors: [],
@@ -82,18 +78,15 @@ export async function runFpgaProgram(
   if (!options.bitstreamFile) {
     return {
       success: false, bitstreamFile: "", programmer: "iceprog",
-      flashed: false, warnings: [], errors: ["No bitstreamFile specified."],
+      flashed: false, programStatus: "FAILED", warnings: [], errors: ["No bitstreamFile specified."],
     };
   }
   const programmer = pickProgrammer(options.bitstreamFile);
-  const planned =
-    programmer === "openFPGALoader"
-      ? `openFPGALoader -b ${options.bitstreamFile}`
-      : `iceprog ${options.bitstreamFile}`;
-  if (options.dryRun ?? true) {
+  const planned = `${programmer} ${options.bitstreamFile}`;
+  if (options.dryRun !== false) {
     return {
       success: true, bitstreamFile: options.bitstreamFile, programmer,
-      flashed: false,
+      flashed: false, programStatus: "PLANNED",
       warnings: [
         `Dry run only (${planned}): no hardware touched. Set dry_run=false on a host with the board attached.`,
       ],
@@ -113,12 +106,13 @@ export async function runFpgaProgram(
           timeoutMs: options.timeoutMs ?? 120000,
         });
   const combined = `${res.stdout}\n${res.stderr}`;
-  const flashed = res.exitCode === 0;
+  const flashed = res.exitCode === 0 && !res.timedOut;
   return {
     success: flashed,
     bitstreamFile: options.bitstreamFile,
     programmer,
     flashed,
+    programStatus: flashed ? "PROGRAMMED" : "FAILED",
     warnings: [],
     errors: flashed
       ? []

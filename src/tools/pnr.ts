@@ -1,3 +1,4 @@
+import { finishArtifact, stagingName } from "./artifacts.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { ToolRunner } from "../runner.js";
@@ -54,21 +55,17 @@ export async function runFpgaPnr(
   }
 
   const base = path.resolve(options.cwd || process.cwd());
-  const ts = Date.now();
-  const report = `.fpga_report_tmp_${ts}.json`;
+  const report = stagingName("report.json");
   const out = options.outputFile || `${options.topModule ?? "top"}_${device}_tmp.${family === "ice40" ? "asc" : "config"}`;
-
-  const args: string[] =
-    family === "ice40"
-      ? [`--${device}`, "--package", pkg, "--json", options.jsonNetlist]
-      : [`--${device}`, "--package", pkg, "--json", options.jsonNetlist];
+  const staged = stagingName(out);
+  const args = [`--${device}`, "--package", pkg, "--json", options.jsonNetlist];
   if (family === "ice40") {
     if (options.pcfFile) args.push("--pcf", options.pcfFile);
     else args.push("--pcf-allow-unconstrained");
-    args.push("--asc", out);
+    args.push("--asc", staged);
   } else {
     if (options.pcfFile) args.push("--lpf", options.pcfFile);
-    args.push("--textcfg", out);
+    args.push("--textcfg", staged);
   }
   args.push("--report", report);
 
@@ -90,14 +87,15 @@ export async function runFpgaPnr(
 
   const errors: string[] = [];
   if (res.timedOut) errors.push("Place-and-route timed out.");
-  const okMarkers = [/Program finished normally/i, /Placement.*completed/i];
-  const finished = okMarkers.some((re) => re.test(combined));
+  if (!/Program finished normally/i.test(combined)) errors.push("Missing nextpnr completion marker.");
+  if (!reportParsed.utilization) errors.push("Missing or invalid nextpnr utilization report.");
   for (const line of combined.split("\n")) {
     const t = line.trim();
     if (/^ERROR/i.test(t)) errors.push(t.slice(0, 300));
   }
-  if (res.exitCode !== 0 || !finished) {
-    if (errors.length === 0) errors.push(`${cmd} exited with code ${res.exitCode} without finishing.`);
+  if (res.exitCode !== 0) errors.push(`${cmd} exited with code ${res.exitCode}.`);
+  await finishArtifact(base, staged, out, errors);
+  if (errors.length) {
     return {
       success: false, topModule: options.topModule ?? "", family, device,
       package: pkg,
@@ -107,7 +105,7 @@ export async function runFpgaPnr(
 
   return {
     success: true, topModule: options.topModule ?? "", family, device,
-      package: pkg,
+    package: pkg,
     outputFile: out,
     ...(reportParsed.utilization ? { utilization: reportParsed.utilization } : {}),
     ...(reportParsed.fmax ? { fmax: reportParsed.fmax } : {}),

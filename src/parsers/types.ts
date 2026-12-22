@@ -46,6 +46,7 @@ export interface FpgaProgramResult {
   bitstreamFile: string;
   programmer: string;
   flashed: boolean;
+  programStatus: "PLANNED" | "PROGRAMMED" | "FAILED";
   warnings: string[];
   errors: string[];
 }

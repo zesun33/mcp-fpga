@@ -106,6 +106,7 @@ test("Integration: fpga_program dry-run never touches hardware", async () => {
   });
   assert.equal(ice.success, true);
   assert.equal(ice.flashed, false);
+  assert.equal(ice.programStatus, "PLANNED");
   assert.equal(ice.programmer, "iceprog");
 
   const ecp5 = await runFpgaProgram(runner, {
@@ -114,5 +115,6 @@ test("Integration: fpga_program dry-run never touches hardware", async () => {
   });
   assert.equal(ecp5.success, true);
   assert.equal(ecp5.flashed, false);
+  assert.equal(ecp5.programStatus, "PLANNED");
   assert.equal(ecp5.programmer, "openFPGALoader");
 });

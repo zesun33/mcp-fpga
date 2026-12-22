@@ -30,7 +30,9 @@ Synthesize and route FPGA designs and prepare bitstreams through an MCP server.
 
 `mcp-fpga` gives AI coding agents and IDEs (**Cursor**, **Windsurf**, **GitHub Copilot / OpenAI Codex**, **Claude Code**, **Google Antigravity**, **OpenCode**, **Cline**) a complete open-source FPGA flow: Yosys synthesis to nextpnr JSON, nextpnr place-and-route with utilization/Fmax reports, bitstream packing (icepack/ecppack), and hardware programming via iceprog (iCE40) or openFPGALoader (ECP5). Board presets (iCEBreaker, HX8K, ULX3S-class, generic ECP5) resolve device/package details.
 
-> Hardware honesty: bitstream flashing needs a board on USB, which CI hosts cannot verify. `fpga_program` dry-runs by default and only reports the plan; set `dry_run: false` on a host with hardware attached. ECP5 `.bit` files use openFPGALoader in the FPGA image.
+Each build stage requires fresh output. A packed bitstream proves that the build reached the packing step. It establishes neither board wiring nor physical behavior.
+
+`fpga_program` defaults to a command preview with `programStatus: "PLANNED"` and `flashed: false`. Only an explicit boolean `dry_run: false` requests hardware programming. `PROGRAMMED` reports a successful programmer exit. A board-level functional test is separate. `FAILED` indicates an unsuccessful request.
 
 ## Install and run
 
@@ -96,6 +98,7 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
   "success": true,
   "programmer": "iceprog",
   "flashed": false,
+  "programStatus": "PLANNED",
   "warnings": ["Dry run only: no hardware touched. Set dry_run=false on a host with the board attached."]
 }
 ```

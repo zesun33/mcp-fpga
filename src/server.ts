@@ -204,7 +204,7 @@ export function createServer(runner: ToolRunner = new ToolRunner()): Server {
         case "fpga_program": {
           const result = await runFpgaProgram(runner, {
             bitstreamFile: (args.bitstream_file as string) || "",
-            dryRun: args.dry_run === undefined ? true : Boolean(args.dry_run),
+            dryRun: args.dry_run !== false,
             cwd: args.cwd as string | undefined,
           });
           return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };

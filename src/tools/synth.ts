@@ -1,4 +1,4 @@
-import * as fs from "node:fs/promises";
+import { finishArtifact, stagingName } from "./artifacts.js";
 import * as path from "node:path";
 import { ToolRunner } from "../runner.js";
 import { parseYosysStats, extractWarnings } from "../parsers/nextpnr.js";
@@ -37,10 +37,11 @@ export async function runFpgaSynth(
 
   const base = path.resolve(options.cwd || process.cwd());
   const outJson = options.outputJson || `${options.topModule}_${family}_tmp.json`;
+  const staged = stagingName(outJson);
   const script = [
     ...options.verilogSources.map((s) => `read_verilog -sv ${s}`),
     `hierarchy -check -top ${options.topModule}`,
-    family === "ice40" ? `synth_ice40 -top ${options.topModule} -json ${outJson}` : `synth_ecp5 -top ${options.topModule} -json ${outJson}`,
+    family === "ice40" ? `synth_ice40 -top ${options.topModule} -json ${staged}` : `synth_ecp5 -top ${options.topModule} -json ${staged}`,
     "stat",
   ].join("; ");
 
@@ -57,8 +58,10 @@ export async function runFpgaSynth(
     if (t.startsWith("ERROR:")) errors.push(t.slice(0, 300));
   }
 
-  if (res.exitCode !== 0 || errors.length > 0) {
-    return { ...fail(errors.length > 0 ? errors.slice(0, 10) : [`yosys exited with code ${res.exitCode}.`]), ...stats };
+  if (res.exitCode !== 0 && !errors.length) errors.push(`yosys exited with code ${res.exitCode}.`);
+  await finishArtifact(base, staged, outJson, errors, options.topModule);
+  if (errors.length) {
+    return fail(errors.slice(0, 10));
   }
 
   return {
